@@ -13,6 +13,9 @@ import re
 import pytesseract
 from PIL import Image, ImageFilter, ImageOps
 
+Image.MAX_IMAGE_PIXELS = 40_000_000  # refuse "decompression bomb" images
+OCR_TIMEOUT = 20  # seconds per pass; a stuck read is stopped, not left running
+
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}", re.IGNORECASE)
 KEY_LINE = re.compile(
     r"content expires|option to forward|confidential mode|whats ?app|telegram|passport|fee\b",
@@ -36,8 +39,8 @@ def read_images(images: list[Image.Image]) -> tuple[str, str]:
         if max(img.size) > 3000:  # keep phone photos fast
             img = img.copy()
             img.thumbnail((3000, 3000))
-        plain = pytesseract.image_to_string(_prepare(img, 1.5, None))
-        sharp = pytesseract.image_to_string(_prepare(img, 2, 150))
+        plain = pytesseract.image_to_string(_prepare(img, 1.5, None), timeout=OCR_TIMEOUT)
+        sharp = pytesseract.image_to_string(_prepare(img, 2, 150), timeout=OCR_TIMEOUT)
         # faint grey notices (e.g. "Content expires...") often only show up in the high-contrast pass
         extra = [
             ln.strip()

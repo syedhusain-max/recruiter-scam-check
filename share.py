@@ -1,5 +1,6 @@
 """Share links and a result card image. Nothing from the email itself is shared,
 only the verdict, the names of the warning signs and the app link."""
+
 from __future__ import annotations
 
 import io
@@ -9,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 APP_URL = "https://recruiter-scam-check.streamlit.app"
 COLOURS = {"red": "#c8102e", "amber": "#9a5b00", "green": "#13795b"}
-STAMP = {"red": "LIKELY SCAM", "amber": "CHECK FIRST", "green": "LOOKS OK"}
+STAMP = {"red": "LIKELY SCAM", "amber": "CHECK FIRST", "green": "NO RED FLAGS"}
 
 
 def anonymise(flags: list[str]) -> list[str]:
@@ -47,18 +48,86 @@ def verify_messages(sender: str, company: str) -> tuple[str, str]:
     return to_person, to_company
 
 
-def share_text(level: str, flags: list[str]) -> str:
+REPO_URL = "https://github.com/syedhusain-max/recruiter-scam-check"
+FREE_MAIL = {
+    "gmail.com",
+    "yahoo.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "icloud.com",
+    "aol.com",
+    "proton.me",
+    "protonmail.com",
+    "gmx.com",
+    "mail.com",
+    "yandex.com",
+    "zoho.com",
+}
+
+
+def scam_sender(sender: str) -> str:
+    """What to warn others about: the scammer's own address or domain, never a person's name.
+    For free-mail senders that's the full address; otherwise the domain."""
+    s = (sender or "").strip().lower()[:120]
+    if "@" not in s:
+        return ""
+    local, _, dom = s.rpartition("@")
+    if not dom or "." not in dom or "█" in dom:
+        return ""
+    if dom in FREE_MAIL:
+        return "" if "█" in local else s
+    return "@" + dom
+
+
+def share_text(
+    level: str, flags: list[str], sender: str = "", impersonated: str = ""
+) -> str:
     if level == "green":
         head = "I checked a recruiter email with Recruiter Scam Check: no strong warning signs."
     else:
         verdict = "likely a scam" if level == "red" else "worth a closer look"
         head = f"I just checked a recruiter email with Recruiter Scam Check. Verdict: {verdict}."
     lines = [head]
+    who = scam_sender(sender) if level != "green" else ""
+    if impersonated and who:
+        warning = (
+            f"⚠️ Someone is impersonating {impersonated} recruiters from {who}. "
+            f"{impersonated} confirmed it wasn't them."
+        )
+        lines += ["", warning]
+    elif who:
+        lines += ["", f"⚠️ It came from {who}. Watch out for emails from this sender."]
     flags = anonymise(flags)
     if flags:
         lines += ["", "Red flags it found:"] + [f"🚩 {f}" for f in flags[:5]]
-    lines += ["", "Job hunting in the UAE? Check yours before you send a CV, passport or any fee:", APP_URL]
+    lines += [
+        "",
+        "Job hunting in the UAE? Check yours before you send a CV, passport or any fee:",
+        APP_URL,
+    ]
     return "\n".join(lines)
+
+
+def report_link(sender: str, flags: list[str], confirmed: bool) -> str:
+    """A pre-filled public GitHub issue. Reviewed by hand before it is added to the blocklist."""
+    who = scam_sender(sender) or "[sender's address or domain]"
+    title = f"Scam sender report: {who}"
+    body = "\n".join(
+        [
+            f"**Sender:** {who}",
+            f"**Confirmed by the impersonated company or person:** {'yes' if confirmed else 'not yet'}",
+            "",
+            "**Warning signs the app found:**",
+            *[f"- {f}" for f in anonymise(flags)],
+            "",
+            "**How you know it's a scam** (e.g. the company replied that it wasn't them):",
+            "",
+            "",
+            "_This report is public. Don't include your name, phone number, the email itself or anyone else's personal details._",
+        ]
+    )
+    return f"{REPO_URL}/issues/new?title={quote(title)}&body={quote(body)}"
 
 
 def share_links(text: str) -> dict[str, str]:
@@ -89,7 +158,13 @@ def result_card(level: str, flags: list[str]) -> bytes:
     sd = ImageDraw.Draw(stamp)
     sd.rounded_rectangle([6, 6, 614, 164], radius=18, outline=colour, width=10)
     sd.text((310, 70), STAMP[level], font=font(84), fill=colour, anchor="mm")
-    sd.text((310, 132), f"{len(flags)} warning signs", font=font(30), fill=colour, anchor="mm")
+    sd.text(
+        (310, 132),
+        f"{len(flags)} warning signs",
+        font=font(30),
+        fill=colour,
+        anchor="mm",
+    )
     stamp = stamp.rotate(6, expand=True, resample=Image.BICUBIC)
     img.paste(stamp, (80, 200), stamp)
     y = 470
@@ -103,8 +178,18 @@ def result_card(level: str, flags: list[str]) -> bytes:
     else:
         d.text((80, y), "No strong warning signs found.", font=font(40), fill="#1d1d1f")
     d.rectangle([0, h - 170, w, h], fill="#f6f6f4")
-    d.text((80, h - 140), "Never pay a fee. Never send your passport before a signed offer.", font=font(30), fill="#1d1d1f")
-    d.text((80, h - 90), "Check yours: recruiter-scam-check.streamlit.app", font=font(34), fill=colour)
+    d.text(
+        (80, h - 140),
+        "Never pay a fee. Never send your passport before a signed offer.",
+        font=font(30),
+        fill="#1d1d1f",
+    )
+    d.text(
+        (80, h - 90),
+        "Check yours: recruiter-scam-check.streamlit.app",
+        font=font(34),
+        fill=colour,
+    )
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()

@@ -1,0 +1,6 @@
+# Senders confirmed as recruitment scams after review. One per line.
+# A whole domain blocks everything from it; free-mail senders (gmail.com etc.) must be full addresses.
+# Add an entry only after the impersonated company or person has confirmed it wasn't them.
+
+# Dec 2026: impersonated a TAQA employee; the employee confirmed she didn't send it.
+globalcarehire.org

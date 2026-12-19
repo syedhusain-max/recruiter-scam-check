@@ -4,10 +4,19 @@ from pathlib import Path
 import streamlit as st
 
 from checks import analyse, guess_company
-from share import result_card, share_links, share_text, verify_messages
+from share import (
+    report_link,
+    result_card,
+    scam_sender,
+    share_links,
+    share_text,
+    verify_messages,
+)
 
 st.set_page_config(page_title="Recruiter scam check", page_icon="🛡️", layout="wide")
 
+MAX_SHOTS = 4  # screenshots per upload
+MAX_OCR_RUNS = 20  # screenshot reads per browser session
 EXAMPLE = (Path(__file__).parent / "examples" / "taqa_scam.txt").read_text()
 VERDICT = {
     "red": (
@@ -24,8 +33,8 @@ VERDICT = {
     ),
     "green": (
         "No strong warning signs",
-        "Nothing obvious stood out. Still apply through the company's own site when you can.",
-        "LOOKS OK",
+        "Nothing obvious stood out, but that doesn't prove it's safe. Still check the sender and apply through the company's own site.",
+        "NO RED FLAGS",
         "#13795b",
     ),
 }
@@ -75,17 +84,42 @@ with left:
 
             from ocr import read_images
 
-            with st.spinner("Reading your screenshots..."):
-                text, found = read_images([Image.open(s) for s in shots])
+            st.session_state.ocr_runs = st.session_state.get("ocr_runs", 0) + 1
+            text, found = "", ""
+            if len(shots) > MAX_SHOTS:
+                st.error(f"Please upload up to {MAX_SHOTS} screenshots at a time.")
+            elif st.session_state.ocr_runs > MAX_OCR_RUNS:
+                st.error(
+                    "You've read a lot of screenshots in this session. Refresh the page to keep going."
+                )
+            else:
+                try:
+                    with st.spinner("Reading your screenshots..."):
+                        text, found = read_images([Image.open(s) for s in shots])
+                except (
+                    OSError,
+                    ValueError,
+                    RuntimeError,
+                    Image.DecompressionBombError,
+                ):
+                    # bad or unreadable file, huge image or OCR timeout: fall back, never crash
+                    st.error(
+                        "Couldn't read that image. Try a clearer screenshot, or paste the text instead."
+                    )
+                if not text.strip():
+                    st.warning(
+                        "No text found in the screenshot. Try a clearer, straight-on photo, or paste the text."
+                    )
             st.session_state.ocr_sig = sig
-            st.session_state.form = {
-                "sender": found,
-                "company": guess_company(text),
-                "mine": st.session_state.form["mine"],
-                "body": text,
-            }
-            st.session_state.run = True
-            st.session_state.from_photo = True
+            if text.strip():
+                st.session_state.form = {
+                    "sender": found,
+                    "company": guess_company(text),
+                    "mine": st.session_state.form["mine"],
+                    "body": text,
+                }
+                st.session_state.run = True
+                st.session_state.from_photo = True
     if st.session_state.get("from_photo"):
         st.info(
             "Read from your screenshots. Photos can misread letters, so check the sender's address "
@@ -132,7 +166,9 @@ with right:
     else:
         r = analyse(body, sender, claimed, mine)
         if claimed and not company:
-            st.caption(f"Company detected from the email: {claimed}. Type a different one on the left if that's wrong.")
+            st.caption(
+                f"Company detected from the email: {claimed}. Type a different one on the left if that's wrong."
+            )
         title, sub, stamp, colour = VERDICT[r.level]
         out, pos = [], 0
         for s, e, tag in r.marks:
@@ -198,18 +234,40 @@ if run:
             st.code(to_person, language=None, wrap_lines=True)
         with st.expander("Email to the company's official HR or careers address"):
             st.code(to_company, language=None, wrap_lines=True)
-        st.caption("Give them 24 to 48 hours to reply before you share anything publicly.")
+        st.caption(
+            "Give them 24 to 48 hours to reply before you share anything publicly."
+        )
 
         st.subheader("Share your result")
         verified = st.checkbox(
             "I've checked with the person or company, or waited 24 to 48 hours for a reply"
         )
         if not verified:
-            st.caption("Sharing unlocks once you've checked. It protects you and anyone whose name was misused.")
+            st.caption(
+                "Sharing unlocks once you've checked. It protects you and anyone whose name was misused."
+            )
         else:
-            st.caption("Only the verdict and the warning signs are shared. No email, person or company is named.")
+            confirmed = False
+            if claimed:
+                confirmed = st.checkbox(
+                    f"{claimed} confirmed the email wasn't from them"
+                )
             flags = [c.label for c in r.checks if c.level == "bad"]
-            text = share_text(r.level, flags)
+            who = scam_sender(sender)
+            text = share_text(r.level, flags, sender, claimed if confirmed else "")
+            st.caption(
+                "Shared: the verdict, the warning signs"
+                + (
+                    f" and the scammer's sender ({who})"
+                    if who and r.level != "green"
+                    else ""
+                )
+                + ". Never the email, or the name of the person it pretended to come from."
+            )
+            if who and r.level != "green":
+                st.caption(
+                    "Make sure the sender's address on the left is exactly right before you share it."
+                )
             links = share_links(text)
             cols = st.columns(4)
             for col, (name, url) in zip(cols, links.items()):
@@ -223,7 +281,24 @@ if run:
             )
             with st.expander("Copy the post text"):
                 st.code(text, language=None, wrap_lines=True)
-                st.caption("Facebook and Instagram don't let apps fill in your post text, so paste this in yourself.")
+                st.caption(
+                    "Facebook and Instagram don't let apps fill in your post text, so paste this in yourself."
+                )
+
+            if r.level != "green" and who:
+                st.subheader("Warn other job seekers")
+                st.markdown(
+                    "Report this sender to the public scam list. Once a report is reviewed and confirmed, "
+                    "**everyone who checks an email from this sender gets an automatic warning**."
+                )
+                st.link_button(
+                    "Report this sender",
+                    report_link(sender, flags, confirmed),
+                    use_container_width=True,
+                )
+                st.caption(
+                    "Reports are public on GitHub and are added to the list only after review. Don't include personal details."
+                )
 
 st.divider()
 st.subheader("Job hunting in the UAE? Keep these rules")
@@ -236,16 +311,28 @@ with do_col:
         "- **Wait 24 to 48 hours for a reply** before you share it publicly, and don't name the person.\n"
         "- **Apply through the company's own careers site.**\n"
         "- **Expect interviews** before any offer.\n"
-        "- **Report fake emails**: \"Report phishing\" in Gmail, and Dubai Police at ecrime.ae."
+        '- **Report fake emails**: "Report phishing" in Gmail, and Dubai Police at ecrime.ae.'
     )
 with dont_col:
     st.error(
         "**Don't**\n\n"
-        "- **Never pay a fee** for a visa, training, medical or \"processing\". Recruiters can't charge job seekers in the UAE.\n"
+        '- **Never pay a fee** for a visa, training, medical or "processing". Recruiters can\'t charge job seekers in the UAE.\n'
         "- **Don't send your passport, Emirates ID or bank details** before a signed offer.\n"
         "- **Don't move to WhatsApp or Telegram** with a recruiter you can't verify.\n"
         "- **Don't trust \"you've been selected\"** or a big salary with no interview.\n"
         "- **Don't click links or open attachments** from a recruiter you haven't checked."
+    )
+
+with st.expander("Privacy, limits and how this works"):
+    st.markdown(
+        "- **Nothing is stored.** The text and screenshots you add are checked in memory and gone when you close the page. No account, no tracking.\n"
+        "- **Sharing is your choice.** Share buttons send only the verdict, the warning signs and the scammer's sender, never the email or anyone's name.\n"
+        "- **Reports are public** on GitHub, and are added to the scam list only after a person reviews them.\n"
+        "- **It's a guide, not a guarantee.** It can miss new tricks, and a clean result doesn't prove an email is safe. "
+        "It checks English text only, and photos can misread letters.\n"
+        "- **How it decides:** fixed rule checks (domains, fees, ID requests, chat apps, self-destruct notices, reported senders) "
+        "plus a machine-learning model trained on 17,880 public job posts. The rules decide; the model only adds weight.\n"
+        "- **Open source:** [github.com/syedhusain-max/recruiter-scam-check](https://github.com/syedhusain-max/recruiter-scam-check)"
     )
 
 st.divider()

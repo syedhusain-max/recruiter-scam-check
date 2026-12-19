@@ -52,7 +52,7 @@ class Phrase:
 PHRASES = [
     Phrase(
         "Money",
-        3,
+        5,
         "Asks for money",
         "Real employers and agencies don't charge you to get a job. In the UAE it is illegal for recruiters to charge job seekers.",
         re.compile(
@@ -83,7 +83,7 @@ PHRASES = [
         "Pushes you to hurry",
         "Pressure stops you from checking.",
         re.compile(
-            r"\burgent(ly)?\b|\bimmediately\b|within 24 hours|as soon as possible|\basap\b|limited (slots|positions)|act now",
+            r"\burgent(ly)?\b|\bimmediately\b|within 24 hours|as soon as possible|\basap\b|limited (slots|positions)|act now|will be cancell?ed",
             re.IGNORECASE,
         ),
     ),
@@ -114,6 +114,16 @@ PHRASES = [
         "A large salary in the first message is used as bait. Weigh it against the other signs.",
         re.compile(
             r"\b(aed|usd|\$|inr|sar)\s?\d{1,3}(,\d{3})+(\s?[-–]\s?(aed|usd|\$)?\s?\d{1,3}(,\d{3})+)?(\s*(per month|monthly|/month))?",
+            re.IGNORECASE,
+        ),
+    ),
+    Phrase(
+        "Task scam",
+        3,
+        "Paid to like, rate or review",
+        "Being paid to like videos, rate products or complete online \"tasks\" is a known scam that ends with you paying them.",
+        re.compile(
+            r"lik(e|ing) (videos|posts)|rat(e|ing) (products|hotels|apps)|(complete|simple|online|daily) tasks?\b|commission per task",
             re.IGNORECASE,
         ),
     ),
@@ -164,14 +174,47 @@ def ml_score(text: str) -> float:
     return 1 / (1 + math.exp(-z))
 
 
+# "the company covers your visa fee" is normal, not a request for money
+EMPLOYER_PAYS = re.compile(r"\b(cover|covers|covered|will pay|pays|paid by|bear|bears|sponsor|sponsors|free of|no)\b", re.IGNORECASE)
+
+MAX_CHARS = 20_000  # longer pastes are cut, so one request can't tie up the app
+
+REPORTED_FILE = Path(__file__).parent / "reported_senders.txt"
+
+
+def load_reported() -> set[str]:
+    """Senders confirmed as scams after review. Free-mail domains only ever appear as full addresses."""
+    if not REPORTED_FILE.exists():
+        return set()
+    out = set()
+    for line in REPORTED_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip().lower()
+        if line and line not in FREE_MAIL:
+            out.add(line)
+    return out
+
+
+REPORTED = load_reported()
+
+
 def domain_of(s: str) -> str:
-    m = re.search(r"@([a-z0-9.-]+\.[a-z]{2,})", s.lower())
-    return m.group(1) if m else ""
+    # unicode-aware, so look-alike letters (e.g. Cyrillic "а") are caught, not silently dropped
+    m = re.search(r"@([^\s@<>\"'(),;:\[\]]+\.[^\s@<>\"'(),;:\[\].]{2,})", s.lower())
+    return m.group(1).rstrip(".") if m else ""
+
+
+def address_of(s: str) -> str:
+    m = re.search(r"[^\s@<>\"'(),;:\[\]]+@[^\s@<>\"'(),;:\[\]]+\.[^\s@<>\"'(),;:\[\].]{2,}", s.lower())
+    return m.group(0) if m else ""
 
 
 def analyse(
     body: str, sender: str = "", company: str = "", my_employers: str = ""
 ) -> Result:
+    body = (body or "")[:MAX_CHARS]
+    sender = (sender or "")[:320]
+    company = (company or "")[:100]
+    my_employers = (my_employers or "")[:500]
     checks: list[Check] = []
     marks: list[tuple[int, int, str]] = []
     pts = 0
@@ -181,6 +224,28 @@ def analyse(
     via_free = re.search(
         r"via\s+(gmail|yahoo|outlook)\.com", f"{body} {sender}", re.IGNORECASE
     )
+
+    addr = address_of(sender) or address_of(first_addr.group(0) if first_addr else "")
+    reported_dom = dom and dom not in FREE_MAIL and any(dom == r or dom.endswith("." + r) for r in REPORTED)
+    if (addr and addr in REPORTED) or reported_dom:
+        pts += 6
+        checks.append(
+            Check(
+                "bad",
+                "Reported scam sender",
+                f"{addr if addr in REPORTED else dom} has been reported and confirmed as a scam by other job seekers.",
+            )
+        )
+    if dom and (not dom.isascii() or "xn--" in dom):
+        pts += 3
+        checks.append(
+            Check(
+                "bad",
+                "Look-alike characters in the domain",
+                f"{dom} uses letters from other alphabets that look like English ones. "
+                "Scammers use this to copy a real company's domain.",
+            )
+        )
 
     if dom in FREE_MAIL:
         pts += 2
@@ -278,7 +343,9 @@ def analyse(
 
     for p in PHRASES:
         found = [
-            (m.start(), m.end(), p.id) for m in p.pattern.finditer(body) if m.group(0)
+            (m.start(), m.end(), p.id)
+            for m in p.pattern.finditer(body)
+            if m.group(0) and not (p.id == "Money" and EMPLOYER_PAYS.search(body[max(0, m.start() - 60) : m.start()]))
         ]
         if found:
             marks += found
