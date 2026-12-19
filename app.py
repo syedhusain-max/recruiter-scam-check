@@ -1,0 +1,162 @@
+import html
+from pathlib import Path
+
+import streamlit as st
+
+from checks import analyse
+
+st.set_page_config(page_title="Recruiter scam check", page_icon="🛡️", layout="wide")
+
+EXAMPLE = (Path(__file__).parent / "examples" / "taqa_scam.txt").read_text()
+VERDICT = {
+    "red": (
+        "Likely a scam",
+        "Several strong warning signs. Don't reply with your CV, ID or money.",
+        "LIKELY SCAM",
+        "#c8102e",
+    ),
+    "amber": (
+        "Be careful",
+        "Some warning signs. Check the sender before you share anything.",
+        "CHECK FIRST",
+        "#9a5b00",
+    ),
+    "green": (
+        "No strong warning signs",
+        "Nothing obvious stood out. Still apply through the company's own site when you can.",
+        "LOOKS OK",
+        "#13795b",
+    ),
+}
+
+st.markdown(
+    """
+<style>
+h1{font-weight:800;letter-spacing:-0.5px}
+.letter{position:relative;background:#f6f6f4;border:1px solid #e2e0dc;border-radius:4px;padding:28px 32px;
+ font-family:Georgia,serif;font-size:17px;line-height:1.65;white-space:pre-wrap;color:#1d1d1f}
+.letter mark{background:#fde8eb;border-bottom:2px solid #c8102e;color:inherit;padding:0 1px}
+.letter sup{font-family:sans-serif;font-weight:800;color:#c8102e;font-size:11px;margin-left:2px}
+.stamp{float:right;transform:rotate(-8deg);border:4px solid;border-radius:8px;padding:6px 14px;
+ font:800 20px/1.1 sans-serif;margin:0 0 12px 12px;background:#f6f6f4;text-align:center}
+.stamp small{display:block;font-size:12px;font-weight:600}
+</style>""",
+    unsafe_allow_html=True,
+)
+
+st.title("Is this recruiter real?")
+st.write(
+    "Paste a recruiter email or job offer. The suspicious lines get marked like a red-pen review, "
+    "and you get a verdict with reasons."
+)
+
+if "form" not in st.session_state:
+    st.session_state.form = {"sender": "", "company": "", "mine": "", "body": ""}
+
+left, right = st.columns([5, 7], gap="large")
+with left:
+    if st.button("Load a real example"):
+        st.session_state.form = {
+            "sender": "████@globalcarehire.org",
+            "company": "TAQA",
+            "mine": "Calix, AZSM Enterprises, Guhyata",
+            "body": EXAMPLE,
+        }
+        st.session_state.run = True
+    f = st.session_state.form
+    sender = st.text_input(
+        "Sender's email address", f["sender"], placeholder="name@company.com"
+    )
+    company = st.text_input(
+        "Company they say they're hiring for (optional)",
+        f["company"],
+        placeholder="e.g. TAQA",
+    )
+    mine = st.text_input(
+        "Where you've actually worked (optional, comma-separated)",
+        f["mine"],
+        placeholder="e.g. Calix, AZSM Enterprises",
+    )
+    body = st.text_area(
+        "The email or job offer",
+        f["body"],
+        height=300,
+        placeholder="Paste the whole message here, including any footer text.",
+    )
+    if st.button("Check this email", type="primary"):
+        st.session_state.form = {
+            "sender": sender,
+            "company": company,
+            "mine": mine,
+            "body": body,
+        }
+        st.session_state.run = True
+    if f["body"] == EXAMPLE:
+        st.caption(
+            "Example: a scam email received in Dubai in December 2026, with the sender's name removed."
+        )
+
+run = st.session_state.get("run") and body.strip()
+with right:
+    if not run:
+        st.info("Your email will appear here with the warning signs marked.")
+    else:
+        r = analyse(body, sender, company, mine)
+        title, sub, stamp, colour = VERDICT[r.level]
+        out, pos = [], 0
+        for s, e, tag in r.marks:
+            if s < pos:
+                continue
+            out.append(html.escape(body[pos:s]))
+            out.append(
+                f"<mark>{html.escape(body[s:e])}<sup>{html.escape(tag)}</sup></mark>"
+            )
+            pos = e
+        out.append(html.escape(body[pos:]))
+        n_bad = sum(c.level == "bad" for c in r.checks)
+        st.markdown(
+            f'<div class="letter"><div class="stamp" style="color:{colour}">{stamp}'
+            f"<small>{n_bad} red flags</small></div>{''.join(out)}</div>",
+            unsafe_allow_html=True,
+        )
+
+if run:
+    st.divider()
+    st.header(title)
+    st.write(sub)
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        st.subheader("What was checked")
+        icon = {"bad": "🔴", "warn": "🟠", "good": "🟢"}
+        for c in r.checks:
+            st.markdown(f"{icon[c.level]} **{c.label}**  \n{c.why}")
+    with c2:
+        st.subheader("Machine-learning score")
+        st.markdown(f"The wording reads **{round(r.ml * 100)}% like a fake job post**.")
+        st.progress(r.ml)
+        st.caption(
+            "A TF-IDF + logistic regression model trained on 17,880 real and fake job posts "
+            "(the public EMSCAD dataset, 866 fake). It scored 0.988 AUC on held-out posts. "
+            "It was trained on job posts, not emails, so treat it as one signal among several."
+        )
+        st.subheader("What to do now")
+        steps = (
+            [
+                "Apply or reply through the company's official careers page if you can.",
+                "Never pay a fee or send ID before a signed offer.",
+            ]
+            if r.level == "green"
+            else [
+                "Don't send your CV, passport, Emirates ID or bank details yet.",
+                "Look up the recruiter on LinkedIn yourself and ask them directly whether they sent it.",
+                "Find the job on the company's own careers site.",
+                'Never pay any fee. Report it to Dubai Police at ecrime.ae, and use "Report phishing" in Gmail.',
+            ]
+        )
+        st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
+
+st.divider()
+st.caption(
+    "This tool gives a guide, not a guarantee. Nothing you paste is stored. "
+    "In the UAE, recruiters may not charge job seekers fees; report recruitment fraud to Dubai Police at ecrime.ae."
+)

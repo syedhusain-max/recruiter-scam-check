@@ -1,0 +1,298 @@
+"""Rule checks and ML scoring for recruiter scam emails.
+
+The ML model is a TF-IDF + logistic regression classifier stored as plain JSON
+(model.json), so it loads without pickle and scores the same way in Python and
+in the browser.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+MODEL = json.loads((Path(__file__).parent / "model.json").read_text())
+TOKEN = re.compile(r"(?u)\b\w\w+\b")  # scikit-learn's default token pattern
+
+FREE_MAIL = {
+    "gmail.com",
+    "yahoo.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "icloud.com",
+    "aol.com",
+    "proton.me",
+    "protonmail.com",
+    "gmx.com",
+    "mail.com",
+    "yandex.com",
+    "zoho.com",
+}
+
+
+@dataclass
+class Check:
+    level: str  # "bad", "warn" or "good"
+    label: str
+    why: str
+
+
+@dataclass
+class Phrase:
+    id: str
+    weight: int
+    label: str
+    why: str
+    pattern: re.Pattern
+
+
+PHRASES = [
+    Phrase(
+        "Money",
+        3,
+        "Asks for money",
+        "Real employers and agencies don't charge you to get a job. In the UAE it is illegal for recruiters to charge job seekers.",
+        re.compile(
+            r"\b(processing|registration|visa|training|medical|application|security)\s+(fee|charge|deposit)s?\b|\bpay(ment)?\s+(of\s+)?(aed|usd|\$|rs|inr)\b|\brefundable\b|western union|money ?gram|\bbank transfer\b",
+            re.IGNORECASE,
+        ),
+    ),
+    Phrase(
+        "ID or bank",
+        3,
+        "Wants ID or bank details early",
+        "Passport, Emirates ID or bank details are only needed after a signed offer, through the company's own HR system.",
+        re.compile(
+            r"\bpassport\b|emirates id|\bnational id\b|bank (account|details)|\biban\b|copy of (your )?(id|visa)",
+            re.IGNORECASE,
+        ),
+    ),
+    Phrase(
+        "Chat app",
+        2,
+        "Moves you to WhatsApp or Telegram",
+        "Scammers move you to chat apps where they're harder to trace.",
+        re.compile(r"\bwhats ?app\b|\btelegram\b", re.IGNORECASE),
+    ),
+    Phrase(
+        "Hurry",
+        1,
+        "Pushes you to hurry",
+        "Pressure stops you from checking.",
+        re.compile(
+            r"\burgent(ly)?\b|\bimmediately\b|within 24 hours|as soon as possible|\basap\b|limited (slots|positions)|act now",
+            re.IGNORECASE,
+        ),
+    ),
+    Phrase(
+        "No interview",
+        2,
+        "Offer without an interview",
+        'A real offer follows interviews. "You\'ve been selected" out of nowhere is a classic hook.',
+        re.compile(
+            r"you (have been|are|were) (selected|shortlisted)|offer letter|congratulations",
+            re.IGNORECASE,
+        ),
+    ),
+    Phrase(
+        "Self-destruct",
+        2,
+        "Set to expire or block forwarding",
+        "Self-destructing, no-forward emails are hard to check or report. Real recruiters rarely use them.",
+        re.compile(
+            r"content expires|option to forward,? copy|confidential mode|do not (share|forward) this",
+            re.IGNORECASE,
+        ),
+    ),
+    Phrase(
+        "Salary bait",
+        1,
+        "Big salary up front",
+        "A large salary in the first message is used as bait. Weigh it against the other signs.",
+        re.compile(
+            r"\b(aed|usd|\$|inr|sar)\s?\d{1,3}(,\d{3})+(\s?[-–]\s?(aed|usd|\$)?\s?\d{1,3}(,\d{3})+)?(\s*(per month|monthly|/month))?",
+            re.IGNORECASE,
+        ),
+    ),
+    Phrase(
+        "CV request",
+        0,
+        "Asks for your CV",
+        "Normal on its own, but don't send it until the sender checks out.",
+        re.compile(r"(share|send) your (latest |updated )*(cv|resume)", re.IGNORECASE),
+    ),
+]
+
+
+@dataclass
+class Result:
+    level: str
+    points: int
+    ml: float
+    domain: str
+    checks: list[Check] = field(default_factory=list)
+    marks: list[tuple[int, int, str]] = field(default_factory=list)
+
+
+def ml_score(text: str) -> float:
+    """Probability that the text reads like a fake job post (0 to 1)."""
+    toks = TOKEN.findall(text.lower())
+    tf: dict[int, int] = {}
+    for k, t in enumerate(toks):
+        for term in (t, f"{toks[k - 1]} {t}" if k else None):
+            i = MODEL["vocab"].get(term) if term else None
+            if i is not None:
+                tf[i] = tf.get(i, 0) + 1
+    weights = {i: (1 + math.log(c)) * MODEL["idf"][i] for i, c in tf.items()}
+    norm = math.sqrt(sum(v * v for v in weights.values())) or 1.0
+    z = MODEL["intercept"] + sum(
+        v / norm * MODEL["coef"][i] for i, v in weights.items()
+    )
+    return 1 / (1 + math.exp(-z))
+
+
+def domain_of(s: str) -> str:
+    m = re.search(r"@([a-z0-9.-]+\.[a-z]{2,})", s.lower())
+    return m.group(1) if m else ""
+
+
+def analyse(
+    body: str, sender: str = "", company: str = "", my_employers: str = ""
+) -> Result:
+    checks: list[Check] = []
+    marks: list[tuple[int, int, str]] = []
+    pts = 0
+
+    first_addr = re.search(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", body, re.IGNORECASE)
+    dom = domain_of(sender) or domain_of(first_addr.group(0) if first_addr else "")
+    via_free = re.search(r"via\s+(gmail|yahoo|outlook)\.com", f"{body} {sender}", re.IGNORECASE)
+
+    if dom in FREE_MAIL:
+        pts += 2
+        checks.append(
+            Check(
+                "bad",
+                "Sent from a free email account",
+                f"{dom} is a personal email service. Large companies hire from their own domain.",
+            )
+        )
+    elif via_free:
+        pts += 2
+        checks.append(
+            Check(
+                "bad",
+                "Sent through Gmail, not the company's mail server",
+                "\"via gmail.com\" means the message didn't come from the company's own system.",
+            )
+        )
+        marks += [
+            (m.start(), m.end(), "Gmail route")
+            for m in re.finditer(r"via\s+(gmail|yahoo|outlook)\.com", body, re.IGNORECASE)
+        ]
+    elif dom:
+        checks.append(
+            Check("good", "Not from a free email account", f"Sent from {dom}.")
+        )
+
+    if company and dom:
+        key = re.sub(
+            r"[^a-z0-9]",
+            "",
+            re.sub(r"\b(group|llc|pjsc|ltd|inc|company|co)\b", "", company.lower()),
+        )
+        if key and key not in re.sub(r"[^a-z0-9]", "", dom):
+            pts += 3
+            checks.append(
+                Check(
+                    "bad",
+                    f"Domain doesn't match {company}",
+                    f"The email claims to be about {company} but comes from {dom}. Check the company's real careers site and contact it directly.",
+                )
+            )
+        else:
+            checks.append(
+                Check(
+                    "good",
+                    f"Domain matches {company}",
+                    "A matching domain is a good sign, but domains can be spoofed. Still check the sender.",
+                )
+            )
+        if (
+            re.search(r"(hire|career|recruit|jobs?|talent|staffing)", dom)
+            and company.lower().split()[0] not in dom
+        ):
+            pts += 1
+            checks.append(
+                Check(
+                    "warn",
+                    "Generic recruiting domain",
+                    f"{dom} sounds like a hiring agency, not {company}. Real agencies say who they are.",
+                )
+            )
+    elif not dom:
+        checks.append(
+            Check(
+                "warn",
+                "No sender address to check",
+                "Add the sender's email address for a domain check.",
+            )
+        )
+
+    for p in PHRASES:
+        found = [
+            (m.start(), m.end(), p.id) for m in p.pattern.finditer(body) if m.group(0)
+        ]
+        if found:
+            marks += found
+            pts += p.weight
+            checks.append(Check("bad" if p.weight >= 2 else "warn", p.label, p.why))
+
+    known = [s.strip().lower() for s in my_employers.split(",") if s.strip()]
+    if known:
+        wrong = []
+        for m in re.finditer(
+            r"\b(?:at|with)\s+([A-Z][\w&.-]+(?:\s+[A-Z][\w&.-]+){0,2})", body
+        ):
+            name, start = m.group(1), m.start(1)
+            low = name.lower()
+            if any(k in low or low in k for k in known):
+                continue
+            if company and company.lower().split()[0] in low:
+                continue
+            if re.search(
+                r"(position|role|experience|work|working|current|previous)",
+                body[max(0, start - 120) : start],
+                re.IGNORECASE,
+            ):
+                wrong.append((start, start + len(name), name))
+        if wrong:
+            pts += 3
+            marks += [(s, e, "Wrong history") for s, e, _ in wrong]
+            names = ", ".join(dict.fromkeys(n for *_, n in wrong))
+            checks.append(
+                Check(
+                    "bad",
+                    "Gets your work history wrong",
+                    f"It mentions {names}, which isn't on your list. Mass scam emails are built from scraped or made-up profiles.",
+                )
+            )
+        else:
+            checks.append(
+                Check(
+                    "good",
+                    "No wrong employers spotted",
+                    "None of the employers it mentions clash with your list.",
+                )
+            )
+
+    ml = ml_score(f"{body} {company}")
+    pts += 2 if ml >= 0.85 else 1 if ml >= 0.6 else 0
+    level = "red" if pts >= 6 else "amber" if pts >= 3 else "green"
+    order = {"bad": 0, "warn": 1, "good": 2}
+    checks.sort(key=lambda c: order[c.level])
+    return Result(
+        level, pts, ml, dom, checks, sorted(marks, key=lambda m: (m[0], -m[1]))
+    )
