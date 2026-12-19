@@ -68,3 +68,5 @@ This tool is a guide, not a guarantee.
 ---
 
 Built by [Syed Mudassir Husain](https://www.linkedin.com/in/syedmudassirhusain/).
+
+Commits in this repo show as **syed1027**, my second GitHub account. My main account is [syedhusain-max](https://github.com/syedhusain-max).
