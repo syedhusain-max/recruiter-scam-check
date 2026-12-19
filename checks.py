@@ -109,11 +109,21 @@ PHRASES = [
     ),
     Phrase(
         "Salary bait",
-        1,
+        0,
         "Big salary up front",
         "A large salary in the first message is used as bait. Weigh it against the other signs.",
         re.compile(
             r"\b(aed|usd|\$|inr|sar)\s?\d{1,3}(,\d{3})+(\s?[-–]\s?(aed|usd|\$)?\s?\d{1,3}(,\d{3})+)?(\s*(per month|monthly|/month))?",
+            re.IGNORECASE,
+        ),
+    ),
+    Phrase(
+        "Easy money",
+        2,
+        "Too-easy money",
+        "No experience, work from home and a big weekly pay are the classic signs of a fake job.",
+        re.compile(
+            r"no experience (is )?(needed|required)|earn \$?\d[\d,]*\s*(per|a|/)\s*(week|day|hour)|work from home|data entry",
             re.IGNORECASE,
         ),
     ),
@@ -168,7 +178,9 @@ def analyse(
 
     first_addr = re.search(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", body, re.IGNORECASE)
     dom = domain_of(sender) or domain_of(first_addr.group(0) if first_addr else "")
-    via_free = re.search(r"via\s+(gmail|yahoo|outlook)\.com", f"{body} {sender}", re.IGNORECASE)
+    via_free = re.search(
+        r"via\s+(gmail|yahoo|outlook)\.com", f"{body} {sender}", re.IGNORECASE
+    )
 
     if dom in FREE_MAIL:
         pts += 2
@@ -190,7 +202,9 @@ def analyse(
         )
         marks += [
             (m.start(), m.end(), "Gmail route")
-            for m in re.finditer(r"via\s+(gmail|yahoo|outlook)\.com", body, re.IGNORECASE)
+            for m in re.finditer(
+                r"via\s+(gmail|yahoo|outlook)\.com", body, re.IGNORECASE
+            )
         ]
     elif dom:
         checks.append(
@@ -203,7 +217,28 @@ def analyse(
             "",
             re.sub(r"\b(group|llc|pjsc|ltd|inc|company|co)\b", "", company.lower()),
         )
-        if key and key not in re.sub(r"[^a-z0-9]", "", dom):
+        parts = dom.split(".")
+        base = (
+            parts[-3]
+            if len(parts) >= 3 and parts[-2] in {"co", "com", "org", "net", "gov", "ac"}
+            else parts[-2]
+            if len(parts) >= 2
+            else dom
+        )
+        if (
+            key
+            and key in re.sub(r"[^a-z0-9]", "", base)
+            and re.sub(r"[^a-z0-9]", "", base) != key
+        ):
+            pts += 3
+            checks.append(
+                Check(
+                    "bad",
+                    "Look-alike domain",
+                    f"{dom} contains \"{company}\" but isn't the company's own domain. Scammers register names like this to look official.",
+                )
+            )
+        elif key and key not in re.sub(r"[^a-z0-9]", "", dom):
             pts += 3
             checks.append(
                 Check(
@@ -289,7 +324,7 @@ def analyse(
             )
 
     ml = ml_score(f"{body} {company}")
-    pts += 2 if ml >= 0.85 else 1 if ml >= 0.6 else 0
+    pts += 1 if ml >= 0.9 else 0
     level = "red" if pts >= 6 else "amber" if pts >= 3 else "green"
     order = {"bad": 0, "warn": 1, "good": 2}
     checks.sort(key=lambda c: order[c.level])
