@@ -56,7 +56,7 @@ PHRASES = [
         "Asks for money",
         "Real employers and agencies don't charge you to get a job. In the UAE it is illegal for recruiters to charge job seekers.",
         re.compile(
-            r"\b(processing|registration|visa|training|medical|application|security)\s+(fee|charge|deposit)s?\b|\bpay(ment)?\s+(of\s+)?(aed|usd|\$|rs|inr)\b|\brefundable\b|western union|money ?gram|\bbank transfer\b",
+            r"\b(processing|registration|visa|training|medical|application|security)\s+(fee|charge|deposit)s?\b|\bpay(ment)?\s+(of\s+)?(aed|usd|\$|rs|inr)\b|\brefundable\b|western union|money ?gram|\bbank transfer\b|\bpay\s+(\d[\d,.]*\s*)?(aed|usd|dhs?|dirhams?|rs|inr|sar)\b|\b(fee|deposit|charge)s?\s+of\s+(aed|usd|dhs|\$)|\b(aed|dhs|usd)\s?\d[\d,.]*\s+(fee|deposit|charge)|\b\d[\d,.]*\s*(aed|dhs|dirhams?|usd)\s+(fee|deposit|charge)|رسوم|عربون|حوالة|تحويل مبلغ|دفع مبلغ|ادفع|إدفع|ويسترن يونيون",
             re.IGNORECASE,
         ),
     ),
@@ -66,7 +66,7 @@ PHRASES = [
         "Wants ID or bank details early",
         "Passport, Emirates ID or bank details are only needed after a signed offer, through the company's own HR system.",
         re.compile(
-            r"\bpassport\b|emirates id|\bnational id\b|bank (account|details)|\biban\b|copy of (your )?(id|visa)",
+            r"\bpassport\b|emirates id|\bnational id\b|bank (account|details)|\biban\b|copy of (your )?(id|visa)|جواز السفر|جواز سفر|الهوية الإماراتية|الهوية الاماراتية|رقم الحساب|الحساب البنكي|حسابك البنكي|آيبان|ايبان",
             re.IGNORECASE,
         ),
     ),
@@ -75,7 +75,7 @@ PHRASES = [
         2,
         "Moves you to WhatsApp or Telegram",
         "Scammers move you to chat apps where they're harder to trace.",
-        re.compile(r"\bwhats ?app\b|\btelegram\b", re.IGNORECASE),
+        re.compile(r"\bwhats ?app\b|\btelegram\b|واتساب|واتس اب|واتس آب|تيليجرام|تلغرام|تليجرام", re.IGNORECASE),
     ),
     Phrase(
         "Hurry",
@@ -83,7 +83,7 @@ PHRASES = [
         "Pushes you to hurry",
         "Pressure stops you from checking.",
         re.compile(
-            r"\burgent(ly)?\b|\bimmediately\b|within 24 hours|as soon as possible|\basap\b|limited (slots|positions)|act now|will be cancell?ed",
+            r"\burgent(ly)?\b|\bimmediately\b|within 24 hours|as soon as possible|\basap\b|limited (slots|positions)|act now|will be cancell?ed|عاجل|فوراً|فورا|خلال 24 ساعة",
             re.IGNORECASE,
         ),
     ),
@@ -93,7 +93,7 @@ PHRASES = [
         "Offer without an interview",
         'A real offer follows interviews. "You\'ve been selected" out of nowhere is a classic hook.',
         re.compile(
-            r"you (have been|are|were) (selected|shortlisted)|offer letter|congratulations",
+            r"you (have been|are|were) (selected|shortlisted)|offer letter|congratulations|\bcongrats\b|تم اختيارك|تم ترشيحك|مبروك|تهانينا|خطاب عرض",
             re.IGNORECASE,
         ),
     ),
@@ -123,7 +123,7 @@ PHRASES = [
         "Paid to like, rate or review",
         "Being paid to like videos, rate products or complete online \"tasks\" is a known scam that ends with you paying them.",
         re.compile(
-            r"lik(e|ing) (videos|posts)|rat(e|ing) (products|hotels|apps)|(complete|simple|online|daily) tasks?\b|commission per task",
+            r"lik(e|ing) (videos|posts)|rat(e|ing) (products|hotels|apps)|(complete|simple|online|daily) tasks?\b|commission per task|مهام يومية|مهام بسيطة|عمولة لكل مهمة",
             re.IGNORECASE,
         ),
     ),
@@ -133,7 +133,7 @@ PHRASES = [
         "Too-easy money",
         "No experience, work from home and a big weekly pay are the classic signs of a fake job.",
         re.compile(
-            r"no experience (is )?(needed|required)|earn \$?\d[\d,]*\s*(per|a|/)\s*(week|day|hour)|work from home|data entry",
+            r"no experience (is )?(needed|required)|earn \$?\d[\d,]*\s*(per|a|/)\s*(week|day|hour)|work from home|data entry|العمل من المنزل|بدون خبرة|لا تتطلب خبرة|إدخال بيانات|ادخال بيانات",
             re.IGNORECASE,
         ),
     ),
@@ -142,7 +142,7 @@ PHRASES = [
         0,
         "Asks for your CV",
         "Normal on its own, but don't send it until the sender checks out.",
-        re.compile(r"(share|send) your (latest |updated )*(cv|resume)", re.IGNORECASE),
+        re.compile(r"(share|send) your (latest |updated )*(cv|resume)|سيرتك الذاتية", re.IGNORECASE),
     ),
 ]
 
@@ -175,7 +175,9 @@ def ml_score(text: str) -> float:
 
 
 # "the company covers your visa fee" is normal, not a request for money
-EMPLOYER_PAYS = re.compile(r"\b(cover|covers|covered|will pay|pays|paid by|bear|bears|sponsor|sponsors|free of|no)\b", re.IGNORECASE)
+EMPLOYER_PAYS = re.compile(r"\b(cover|covers|covered|will pay|pays|paid by|bear|bears|sponsor|sponsors|free of|no)\b|على حساب|مجان|تتحمل|يتحمل|الشركة تدفع", re.IGNORECASE)
+# ...and "the visa fee is covered by the company" / "الرسوم على حساب الشركة", where the cover comes after the fee
+EMPLOYER_PAYS_AFTER = re.compile(r"\b(is|are) (covered|paid) by\b|\bborne by\b|\bfree of charge\b|على حساب|مجان|تتحمل|يتحمل", re.IGNORECASE)
 
 MAX_CHARS = 20_000  # longer pastes are cut, so one request can't tie up the app
 
@@ -345,7 +347,14 @@ def analyse(
         found = [
             (m.start(), m.end(), p.id)
             for m in p.pattern.finditer(body)
-            if m.group(0) and not (p.id == "Money" and EMPLOYER_PAYS.search(body[max(0, m.start() - 60) : m.start()]))
+            if m.group(0)
+            and not (
+                p.id == "Money"
+                and (
+                    EMPLOYER_PAYS.search(body[max(0, m.start() - 60) : m.start()])
+                    or EMPLOYER_PAYS_AFTER.search(body[m.end() : m.end() + 60])
+                )
+            )
         ]
         if found:
             marks += found

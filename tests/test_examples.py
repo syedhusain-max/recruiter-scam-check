@@ -95,6 +95,26 @@ GENUINE = {
         "The careers fair is on 14 January in the main hall. Over 40 employers will attend. Bring printed "
         "copies of your CV.",
     ),
+    "visa fee covered by the company (after the fee)": (
+        "talent@noon.com",
+        "Noon",
+        "",
+        "Thanks for your time on Tuesday. We'd like to move you to the final round. If you join, your visa fee "
+        "is covered by the company. Please share your updated CV.",
+    ),
+    "Arabic interview invite from the company domain": (
+        "hr@emiratesnbd.com",
+        "Emirates NBD",
+        "",
+        "مرحباً، شكراً لتقديمك على وظيفة محلل بيانات. نود دعوتك لمقابلة عبر الفيديو الأسبوع القادم. "
+        "يرجى إرسال سيرتك الذاتية المحدثة واقتراح أوقات تناسبك.",
+    ),
+    "Arabic: visa fees paid by the company": (
+        "careers@dewa.gov.ae",
+        "DEWA",
+        "",
+        "شكراً لحضورك المقابلة. في حال القبول، رسوم التأشيرة والفحص الطبي على حساب الشركة بالكامل.",
+    ),
 }
 
 SCAMS = {
@@ -178,6 +198,24 @@ SCAMS = {
         "",
         "via gmail.com\nWe reviewed your profile for an ADNOC role at AED 30,000 per month. Please send your CV.\n"
         "Content expires Jan 3, 2027. You do not have the option to forward, copy, print, or download this email.",
+    ),
+    "emoji spam with a fee in AED": (
+        "",
+        "",
+        "",
+        "🎉🎉 CONGRATS 🎉 you are SELECTED 💰💰 pay 200 AED fee on whatsapp +971500000000 now!!!",
+    ),
+    "Arabic: selected, visa fee, WhatsApp": (
+        "",
+        "",
+        "",
+        "مبروك! تم اختيارك لوظيفة في دبي براتب ممتاز. يرجى دفع رسوم التأشيرة 500 درهم والتواصل معنا عبر واتساب.",
+    ),
+    "Arabic: passport and Emirates ID on WhatsApp, urgent": (
+        "",
+        "",
+        "",
+        "عاجل: أرسل صورة جواز السفر والهوية الإماراتية عبر واتساب لإكمال التوظيف.",
     ),
 }
 

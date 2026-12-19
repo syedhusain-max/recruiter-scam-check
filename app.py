@@ -15,6 +15,8 @@ from share import (
 )
 
 st.set_page_config(page_title="Recruiter scam check", page_icon="🛡️", layout="wide")
+# Arabic and other right-to-left text reads in its own direction, line by line
+st.html("<style>textarea, input[type=text]{unicode-bidi:plaintext;text-align:start}</style>")
 
 MAX_SHOTS = 4  # screenshots per upload
 MAX_REPORTS = 5  # reports per browser session
@@ -44,7 +46,7 @@ VERDICT = {
 LETTER_CSS = """
 <style>
 h1{font-weight:800;letter-spacing:-0.5px}
-.letter{position:relative;background:#f6f6f4;border:1px solid #e2e0dc;border-radius:4px;padding:28px 32px;
+.letter{position:relative;unicode-bidi:plaintext;text-align:start;background:#f6f6f4;border:1px solid #e2e0dc;border-radius:4px;padding:28px 32px;
  font-family:Georgia,serif;font-size:17px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;color:#1d1d1f}
 .letter mark{background:#fde8eb;border-bottom:2px solid #c8102e;color:inherit;padding:0 1px}
 .letter sup{font-family:sans-serif;font-weight:800;color:#c8102e;font-size:11px;margin-left:2px}
@@ -131,15 +133,20 @@ with left:
     sender = st.text_input(
         "Sender's email address", f["sender"], placeholder="name@company.com"
     )
+    if not sender.strip():
+        st.caption(
+            "**Add the sender's address if you can see it.** It's the strongest clue: "
+            "without it, some scams only show as \"Be careful\"."
+        )
     company = st.text_input(
         "Company they say they're hiring for (optional)",
         f["company"],
-        placeholder="e.g. TAQA",
+        placeholder="Company name in the message",
     )
     mine = st.text_input(
         "Where you've actually worked (optional, comma-separated)",
         f["mine"],
-        placeholder="e.g. Calix, AZSM Enterprises",
+        placeholder="Your current and past employers",
     )
     body = st.text_area(
         "The email or job offer",
@@ -365,7 +372,7 @@ with st.expander("Privacy, limits and how this works"):
         "- **Sharing is your choice.** Share buttons send only the verdict, the warning signs and the scammer's sender, never the email or anyone's name.\n"
         "- **Reports you send are private** to the app's owner and reviewed by a person before a sender is added to the warning list. The email text is included only if you tick the box, with email addresses, phone numbers and names removed first.\n"
         "- **It's a guide, not a guarantee.** It can miss new tricks, and a clean result doesn't prove an email is safe. "
-        "It checks English text only, and photos can misread letters.\n"
+        "It checks English and Arabic wording (the machine-learning part reads English only), and photos can misread letters.\n"
         "- **How it decides:** fixed rule checks (domains, fees, ID requests, chat apps, self-destruct notices, reported senders) "
         "plus a machine-learning model trained on 17,880 public job posts. The rules decide; the model only adds weight.\n"
         "- **Open source:** [github.com/syedhusain-max/recruiter-scam-check](https://github.com/syedhusain-max/recruiter-scam-check)"
