@@ -4,6 +4,7 @@ from pathlib import Path
 import streamlit as st
 
 from checks import analyse, guess_company
+from reports import configured, redact, save_report
 from share import (
     report_link,
     result_card,
@@ -16,6 +17,7 @@ from share import (
 st.set_page_config(page_title="Recruiter scam check", page_icon="🛡️", layout="wide")
 
 MAX_SHOTS = 4  # screenshots per upload
+MAX_REPORTS = 5  # reports per browser session
 MAX_OCR_RUNS = 20  # screenshot reads per browser session
 EXAMPLE = (Path(__file__).parent / "examples" / "taqa_scam.txt").read_text()
 VERDICT = {
@@ -238,6 +240,9 @@ if run:
             "Give them 24 to 48 hours to reply before you share anything publicly."
         )
 
+        flags_bad = [c.label for c in r.checks if c.level == "bad"]
+        who = scam_sender(sender)
+        reports_on = configured(st.secrets)
         st.subheader("Share your result")
         verified = st.checkbox(
             "I've checked with the person or company, or waited 24 to 48 hours for a reply"
@@ -285,20 +290,51 @@ if run:
                     "Facebook and Instagram don't let apps fill in your post text, so paste this in yourself."
                 )
 
-            if r.level != "green" and who:
-                st.subheader("Warn other job seekers")
-                st.markdown(
-                    "Report this sender to the public scam list. Once a report is reviewed and confirmed, "
-                    "**everyone who checks an email from this sender gets an automatic warning**."
-                )
-                st.link_button(
-                    "Report this sender",
-                    report_link(sender, flags, confirmed),
-                    use_container_width=True,
-                )
-                st.caption(
-                    "Reports are public on GitHub and are added to the list only after review. Don't include personal details."
-                )
+
+        st.subheader("Report this to us")
+        if reports_on:
+            st.markdown(
+                "Reports are reviewed by hand. Confirmed scam senders are added to the warning list, "
+                "and real examples are used to **train the model on real UAE scam emails**."
+            )
+            kinds = {
+                "It's a scam": "scam",
+                "It's a scam the app missed": "missed_scam",
+                "It's genuine, the app wrongly flagged it": "false_alarm",
+            }
+            choice = st.radio("What are you reporting?", list(kinds), index=0 if r.level != "green" else 1)
+            give_text = st.checkbox(
+                "Also send the email text to help train the model. Email addresses, phone numbers, "
+                "long numbers and the greeting name are removed first."
+            )
+            note = st.text_input("Anything else we should know? (optional)", max_chars=500)
+            if st.button("Send report", type="primary"):
+                sent = st.session_state.get("reports_sent", 0)
+                if sent >= MAX_REPORTS:
+                    st.warning("Thanks, you've sent several reports already. Refresh the page to send more.")
+                else:
+                    ok = save_report(
+                        st.secrets,
+                        {
+                            "kind": kinds[choice],
+                            "verdict": r.level,
+                            "sender": scam_sender(sender) or None,
+                            "claimed_company": (claimed or "")[:100] or None,
+                            "flags": [c.label for c in r.checks if c.level != "good"][:20],
+                            "confirmed_by_company": bool(st.session_state.get("confirmed")),
+                            "email_text": redact(body) if give_text else None,
+                            "note": redact(note)[:1000] or None,
+                        },
+                    )
+                    if ok:
+                        st.session_state.reports_sent = sent + 1
+                        st.success("Report sent. Thank you, it helps protect the next person.")
+                    else:
+                        st.error("Couldn't send the report right now. Please try again in a minute.")
+            st.caption("Your report is private to the app's owner. Don't add your own name or contact details.")
+        elif who and r.level != "green":
+            st.link_button("Report this sender on GitHub", report_link(sender, flags_bad, False), use_container_width=True)
+            st.caption("Reports are public on GitHub and are added to the warning list only after review.")
 
 st.divider()
 st.subheader("Job hunting in the UAE? Keep these rules")
@@ -327,7 +363,7 @@ with st.expander("Privacy, limits and how this works"):
     st.markdown(
         "- **Nothing is stored.** The text and screenshots you add are checked in memory and gone when you close the page. No account, no tracking.\n"
         "- **Sharing is your choice.** Share buttons send only the verdict, the warning signs and the scammer's sender, never the email or anyone's name.\n"
-        "- **Reports are public** on GitHub, and are added to the scam list only after a person reviews them.\n"
+        "- **Reports you send are private** to the app's owner and reviewed by a person before a sender is added to the warning list. The email text is included only if you tick the box, with email addresses, phone numbers and names removed first.\n"
         "- **It's a guide, not a guarantee.** It can miss new tricks, and a clean result doesn't prove an email is safe. "
         "It checks English text only, and photos can misread letters.\n"
         "- **How it decides:** fixed rule checks (domains, fees, ID requests, chat apps, self-destruct notices, reported senders) "

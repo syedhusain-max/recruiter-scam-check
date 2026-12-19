@@ -304,3 +304,18 @@ def test_screenshot_of_the_scam_is_flagged():
     body, sender = read_images([img])
     assert "globalcarehire" in sender
     assert analyse(body, sender, guess_company(body)).level == "red"
+
+
+def test_reports_remove_personal_details():
+    from reports import redact
+
+    out = redact("Hello Syed,\nCall me on +971 50 123 4567 or mail navlin@globalcarehire.org. ID 784199012345678")
+    assert "Syed" not in out and "4567" not in out and "navlin" not in out and "784199012345678" not in out
+    assert "Hello [name]" in out
+
+
+def test_reports_switched_off_without_keys():
+    from reports import configured, save_report
+
+    assert configured({}) is False
+    assert save_report({}, {"kind": "scam"}) is False  # never raises
