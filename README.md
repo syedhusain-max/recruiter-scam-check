@@ -4,7 +4,7 @@ Paste a recruiter email or job offer and get a red, amber or green verdict, with
 
 I built this after a fake recruiter emailed me in December 2026. The email used a real company employee's name, offered AED 20,000–35,000 a month, came from an unrelated domain routed through Gmail, and was set to self-destruct. The full email is in [`examples/taqa_scam.txt`](examples/taqa_scam.txt), with the sender's name removed.
 
-**Live app:** _link coming_
+**Live app:** [recruiter-scam-check.streamlit.app](https://recruiter-scam-check.streamlit.app)
 
 ## How it works
 
