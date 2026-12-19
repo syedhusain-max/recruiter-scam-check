@@ -4,7 +4,7 @@ from pathlib import Path
 import streamlit as st
 
 from checks import analyse, guess_company
-from share import result_card, share_links, share_text
+from share import result_card, share_links, share_text, verify_messages
 
 st.set_page_config(page_title="Recruiter scam check", page_icon="🛡️", layout="wide")
 
@@ -125,11 +125,11 @@ with left:
         )
 
 run = st.session_state.get("run") and body.strip()
+claimed = company or guess_company(body)
 with right:
     if not run:
         st.info("Your email will appear here with the warning signs marked.")
     else:
-        claimed = company or guess_company(body)
         r = analyse(body, sender, claimed, mine)
         if claimed and not company:
             st.caption(f"Company detected from the email: {claimed}. Type a different one on the left if that's wrong.")
@@ -186,24 +186,44 @@ if run:
         )
         st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
 
-        st.subheader("Share your result")
-        st.caption("Only the verdict and the warning signs are shared, never the email itself.")
-        flags = [c.label for c in r.checks if c.level == "bad"]
-        text = share_text(r.level, flags)
-        links = share_links(text)
-        cols = st.columns(4)
-        for col, (name, url) in zip(cols, links.items()):
-            col.link_button(name, url, use_container_width=True)
-        st.download_button(
-            "Download result image (for Instagram or WhatsApp status)",
-            result_card(r.level, flags),
-            file_name="recruiter-scam-check-result.png",
-            mime="image/png",
-            use_container_width=True,
+        st.subheader("Before you share: check with them")
+        st.markdown(
+            "**Ask the person or company named in the email whether they really sent it.** "
+            "The name on a scam email often belongs to a real person who is a victim too. "
+            "Find them yourself on LinkedIn or the company's official website, not through "
+            "any link or number in the email."
         )
-        with st.expander("Copy the post text"):
-            st.code(text, language=None)
-            st.caption("Facebook and Instagram don't let apps fill in your post text, so paste this in yourself.")
+        to_person, to_company = verify_messages(sender, claimed)
+        with st.expander("Message to the person named in the email (LinkedIn)"):
+            st.code(to_person, language=None, wrap_lines=True)
+        with st.expander("Email to the company's official HR or careers address"):
+            st.code(to_company, language=None, wrap_lines=True)
+        st.caption("Give them 24 to 48 hours to reply before you share anything publicly.")
+
+        st.subheader("Share your result")
+        verified = st.checkbox(
+            "I've checked with the person or company, or waited 24 to 48 hours for a reply"
+        )
+        if not verified:
+            st.caption("Sharing unlocks once you've checked. It protects you and anyone whose name was misused.")
+        else:
+            st.caption("Only the verdict and the warning signs are shared. No email, person or company is named.")
+            flags = [c.label for c in r.checks if c.level == "bad"]
+            text = share_text(r.level, flags)
+            links = share_links(text)
+            cols = st.columns(4)
+            for col, (name, url) in zip(cols, links.items()):
+                col.link_button(name, url, use_container_width=True)
+            st.download_button(
+                "Download result image (for Instagram or WhatsApp status)",
+                result_card(r.level, flags),
+                file_name="recruiter-scam-check-result.png",
+                mime="image/png",
+                use_container_width=True,
+            )
+            with st.expander("Copy the post text"):
+                st.code(text, language=None, wrap_lines=True)
+                st.caption("Facebook and Instagram don't let apps fill in your post text, so paste this in yourself.")
 
 st.divider()
 st.subheader("Job hunting in the UAE? Keep these rules")
@@ -213,6 +233,7 @@ with do_col:
         "**Do**\n\n"
         "- **Check the sender's domain** matches the company's own website.\n"
         "- **Message the recruiter yourself** on LinkedIn and ask if they really sent it.\n"
+        "- **Wait 24 to 48 hours for a reply** before you share it publicly, and don't name the person.\n"
         "- **Apply through the company's own careers site.**\n"
         "- **Expect interviews** before any offer.\n"
         "- **Report fake emails**: \"Report phishing\" in Gmail, and Dubai Police at ecrime.ae."

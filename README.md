@@ -21,6 +21,10 @@ Three layers, each doing what it's good at:
 2. **A machine-learning model** that scores how much the wording reads like a fake job post.
 3. **A verdict** that weighs both, so one odd phrase can't flag a genuine email by itself.
 
+### Check before you share
+
+After a verdict, the app gives you two ready-to-send, neutral messages: one to the person named in the email, one to the company's official HR address. It asks them to confirm within 48 hours. The share buttons only unlock once you've checked or waited, and shared posts never name a person or company. The name on a scam email often belongs to a real person who is a victim too.
+
 ### Screenshots and photos
 
 The email that started this was sent in Gmail's confidential mode, so it couldn't be copied, forwarded or printed. That's common in scams, so the app also reads screenshots and phone photos of a screen with Tesseract OCR. It runs two passes (a plain one for the body, and a high-contrast one for small grey text such as the sender's address and "Content expires" notices), fills in the sender and the company the email claims to be from, and asks you to check them, because photos can misread letters.
