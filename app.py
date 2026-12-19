@@ -4,6 +4,7 @@ from pathlib import Path
 import streamlit as st
 
 from checks import analyse, guess_company
+from share import result_card, share_links, share_text
 
 st.set_page_config(page_title="Recruiter scam check", page_icon="🛡️", layout="wide")
 
@@ -184,6 +185,25 @@ if run:
             ]
         )
         st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
+
+        st.subheader("Share your result")
+        st.caption("Only the verdict and the warning signs are shared, never the email itself.")
+        flags = [c.label for c in r.checks if c.level == "bad"]
+        text = share_text(r.level, flags)
+        links = share_links(text)
+        cols = st.columns(4)
+        for col, (name, url) in zip(cols, links.items()):
+            col.link_button(name, url, use_container_width=True)
+        st.download_button(
+            "Download result image (for Instagram or WhatsApp status)",
+            result_card(r.level, flags),
+            file_name="recruiter-scam-check-result.png",
+            mime="image/png",
+            use_container_width=True,
+        )
+        with st.expander("Copy the post text"):
+            st.code(text, language=None)
+            st.caption("Facebook and Instagram don't let apps fill in your post text, so paste this in yourself.")
 
 st.divider()
 st.subheader("Job hunting in the UAE? Keep these rules")
