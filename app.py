@@ -65,7 +65,7 @@ with left:
         "Can't copy the email? Upload screenshots or photos of it",
         type=["png", "jpg", "jpeg", "webp"],
         accept_multiple_files=True,
-        help="Some scam emails block copying and printing. A screenshot or a phone photo of the screen works.",
+        help="Some scam emails block copying and printing. A screenshot or a phone photo of the screen works. Crop out anything personal you don't want to share, such as your own phone number.",
     )
     if shots:
         sig = tuple((s.name, s.size) for s in shots)
@@ -184,6 +184,28 @@ if run:
             ]
         )
         st.markdown("\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)))
+
+st.divider()
+st.subheader("Job hunting in the UAE? Keep these rules")
+do_col, dont_col = st.columns(2, gap="large")
+with do_col:
+    st.success(
+        "**Do**\n\n"
+        "- **Check the sender's domain** matches the company's own website.\n"
+        "- **Message the recruiter yourself** on LinkedIn and ask if they really sent it.\n"
+        "- **Apply through the company's own careers site.**\n"
+        "- **Expect interviews** before any offer.\n"
+        "- **Report fake emails**: \"Report phishing\" in Gmail, and Dubai Police at ecrime.ae."
+    )
+with dont_col:
+    st.error(
+        "**Don't**\n\n"
+        "- **Never pay a fee** for a visa, training, medical or \"processing\". Recruiters can't charge job seekers in the UAE.\n"
+        "- **Don't send your passport, Emirates ID or bank details** before a signed offer.\n"
+        "- **Don't move to WhatsApp or Telegram** with a recruiter you can't verify.\n"
+        "- **Don't trust \"you've been selected\"** or a big salary with no interview.\n"
+        "- **Don't click links or open attachments** from a recruiter you haven't checked."
+    )
 
 st.divider()
 st.caption(
