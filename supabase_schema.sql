@@ -25,3 +25,7 @@ create policy "app can add reports" on public.reports
   with check (status = 'new');
 
 -- No select, update or delete policies for anon: reports stay private to you.
+-- Belt and braces: the app's role may only insert, and only these columns (it can't set status).
+revoke all on public.reports from anon, authenticated;
+grant insert (kind, verdict, sender, claimed_company, flags, confirmed_by_company, email_text, note)
+  on public.reports to anon;
