@@ -331,3 +331,22 @@ def analyse(
     return Result(
         level, pts, ml, dom, checks, sorted(marks, key=lambda m: (m[0], -m[1]))
     )
+
+
+_NOT_COMPANIES = {
+    "AED", "USD", "INR", "SAR", "UAE", "BI", "CV", "SQL", "UX", "UI", "HR", "AI", "ML", "FWD", "RE",
+    "CEO", "CTO", "PM", "AM", "EST", "GST", "ID", "IT", "API", "KPI", "CRM", "ERP", "LLC", "PJSC",
+}
+
+
+def guess_company(text: str) -> str:
+    """Best guess at the company an email claims to hire for, or ''."""
+    m = re.search(r"\b([A-Z][A-Za-z&]+)\s+(?:Group|Company|Holding|Holdings|PJSC|LLC)\b", text)
+    if m and m.group(1).upper() not in _NOT_COMPANIES:
+        return m.group(1)
+    caps = [w for w in re.findall(r"\b[A-Z]{3,8}\b", text) if w not in _NOT_COMPANIES]
+    if caps:
+        best = max(set(caps), key=caps.count)
+        if caps.count(best) >= 2:
+            return best
+    return ""

@@ -1,6 +1,6 @@
 # Recruiter scam check
 
-Paste a recruiter email or job offer and get a red, amber or green verdict, with the suspicious lines marked like a red-pen review.
+Paste a recruiter email or job offer, or upload screenshots of it, and get a red, amber or green verdict, with the suspicious lines marked like a red-pen review.
 
 I built this after a fake recruiter emailed me in December 2026. The email used a real company employee's name, offered AED 20,000–35,000 a month, came from an unrelated domain routed through Gmail, and was set to self-destruct. The full email is in [`examples/taqa_scam.txt`](examples/taqa_scam.txt), with the sender's name removed.
 
@@ -21,6 +21,10 @@ Three layers, each doing what it's good at:
 2. **A machine-learning model** that scores how much the wording reads like a fake job post.
 3. **A verdict** that weighs both, so one odd phrase can't flag a genuine email by itself.
 
+### Screenshots and photos
+
+The email that started this was sent in Gmail's confidential mode, so it couldn't be copied, forwarded or printed. That's common in scams, so the app also reads screenshots and phone photos of a screen with Tesseract OCR. It runs two passes (a plain one for the body, and a high-contrast one for small grey text such as the sender's address and "Content expires" notices), fills in the sender and the company the email claims to be from, and asks you to check them, because photos can misread letters.
+
 ### The model
 
 - TF-IDF (words and word pairs, 4,000 features) + logistic regression, with class weights to handle the imbalance.
@@ -33,7 +37,7 @@ Three layers, each doing what it's good at:
 ## Run it yourself
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt   # screenshot reading also needs Tesseract: apt install tesseract-ocr / brew install tesseract
 streamlit run app.py
 ```
 
@@ -45,6 +49,8 @@ To retrain the model: `pip install pandas scikit-learn`, then `python train.py`.
 |---|---|
 | `app.py` | Streamlit interface |
 | `checks.py` | Rule checks, ML scoring and the verdict |
+| `ocr.py` | Reads email text from screenshots and photos |
+| `tests/` | Genuine and scam emails the verdict must get right (`python -m pytest tests`) |
 | `model.json` | Trained model weights |
 | `train.py` | Downloads the data, trains and evaluates the model, writes `model.json` |
 | `examples/taqa_scam.txt` | The real scam email that started this |

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from checks import analyse
+from checks import analyse, guess_company
 
 st.set_page_config(page_title="Recruiter scam check", page_icon="🛡️", layout="wide")
 
@@ -29,24 +29,21 @@ VERDICT = {
     ),
 }
 
-st.markdown(
-    """
+LETTER_CSS = """
 <style>
 h1{font-weight:800;letter-spacing:-0.5px}
 .letter{position:relative;background:#f6f6f4;border:1px solid #e2e0dc;border-radius:4px;padding:28px 32px;
- font-family:Georgia,serif;font-size:17px;line-height:1.65;white-space:pre-wrap;color:#1d1d1f}
+ font-family:Georgia,serif;font-size:17px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;color:#1d1d1f}
 .letter mark{background:#fde8eb;border-bottom:2px solid #c8102e;color:inherit;padding:0 1px}
 .letter sup{font-family:sans-serif;font-weight:800;color:#c8102e;font-size:11px;margin-left:2px}
 .stamp{float:right;transform:rotate(-8deg);border:4px solid;border-radius:8px;padding:6px 14px;
  font:800 20px/1.1 sans-serif;margin:0 0 12px 12px;background:#f6f6f4;text-align:center}
 .stamp small{display:block;font-size:12px;font-weight:600}
-</style>""",
-    unsafe_allow_html=True,
-)
+</style>"""
 
 st.title("Is this recruiter real?")
 st.write(
-    "Paste a recruiter email or job offer. The suspicious lines get marked like a red-pen review, "
+    "Paste a recruiter email or job offer, or upload screenshots of it. The suspicious lines get marked like a red-pen review, "
     "and you get a verdict with reasons."
 )
 
@@ -63,6 +60,36 @@ with left:
             "body": EXAMPLE,
         }
         st.session_state.run = True
+        st.session_state.from_photo = False
+    shots = st.file_uploader(
+        "Can't copy the email? Upload screenshots or photos of it",
+        type=["png", "jpg", "jpeg", "webp"],
+        accept_multiple_files=True,
+        help="Some scam emails block copying and printing. A screenshot or a phone photo of the screen works.",
+    )
+    if shots:
+        sig = tuple((s.name, s.size) for s in shots)
+        if st.session_state.get("ocr_sig") != sig:
+            from PIL import Image
+
+            from ocr import read_images
+
+            with st.spinner("Reading your screenshots..."):
+                text, found = read_images([Image.open(s) for s in shots])
+            st.session_state.ocr_sig = sig
+            st.session_state.form = {
+                "sender": found,
+                "company": guess_company(text),
+                "mine": st.session_state.form["mine"],
+                "body": text,
+            }
+            st.session_state.run = True
+            st.session_state.from_photo = True
+    if st.session_state.get("from_photo"):
+        st.info(
+            "Read from your screenshots. Photos can misread letters, so check the sender's address "
+            "and the company below, fix anything wrong, then click Check this email."
+        )
     f = st.session_state.form
     sender = st.text_input(
         "Sender's email address", f["sender"], placeholder="name@company.com"
@@ -101,7 +128,10 @@ with right:
     if not run:
         st.info("Your email will appear here with the warning signs marked.")
     else:
-        r = analyse(body, sender, company, mine)
+        claimed = company or guess_company(body)
+        r = analyse(body, sender, claimed, mine)
+        if claimed and not company:
+            st.caption(f"Company detected from the email: {claimed}. Type a different one on the left if that's wrong.")
         title, sub, stamp, colour = VERDICT[r.level]
         out, pos = [], 0
         for s, e, tag in r.marks:
@@ -114,10 +144,10 @@ with right:
             pos = e
         out.append(html.escape(body[pos:]))
         n_bad = sum(c.level == "bad" for c in r.checks)
-        st.markdown(
-            f'<div class="letter"><div class="stamp" style="color:{colour}">{stamp}'
-            f"<small>{n_bad} red flags</small></div>{''.join(out)}</div>",
-            unsafe_allow_html=True,
+        st.html(
+            LETTER_CSS
+            + f'<div class="letter"><div class="stamp" style="color:{colour}">{stamp}'
+            f"<small>{n_bad} red flags</small></div>{''.join(out)}</div>"
         )
 
 if run:
